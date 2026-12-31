@@ -171,7 +171,9 @@ def domain_list(
     if features:
         domains_filtered = []
         for domain in domains:
-            config = domain_config_get(domain, key="feature", export=True)
+            # NB: don't load the whole "feature" panel, computing the choices for
+            # default_app is expensive because it involves listing all apps
+            config = domain_config_get(domain, key="feature.mail", export=True)
             if any(config.get(feature) == 1 for feature in features):
                 domains_filtered.append(domain)
         domains = domains_filtered

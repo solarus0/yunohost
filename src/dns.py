@@ -169,12 +169,17 @@ def _build_dns_conf(
     else:
         subdomains = _list_subdomains_of(base_domain)
 
+    # We only need mail_in and mail_out, and loading the whole config is expensive
     domains_settings = {
-        domain: domain_config_get(domain, export=True)
+        domain: domain_config_get(domain, key="feature.mail", export=True)
         for domain in [base_domain] + subdomains
     }
 
     base_dns_zone = _get_dns_zone_for_domain(base_domain)
+    ipv4_is_exposed = ipv4 and settings_get("misc.network.dns_exposure") in [
+        "both",
+        "ipv4",
+    ]
 
     for domain, settings in domains_settings.items():
         #   Domain           #   Base DNS zone   # Basename  #  Suffix  #
@@ -193,7 +198,7 @@ def _build_dns_conf(
         ###########################
         # Basic ipv4/ipv6 records #
         ###########################
-        if ipv4 and settings_get("misc.network.dns_exposure") in ["both", "ipv4"]:
+        if ipv4_is_exposed:
             basic.append((basename, ttl, "A", ipv4))
 
         if ipv6:
@@ -227,7 +232,7 @@ def _build_dns_conf(
 
         # Only recommend wildcard and CAA for the top level
         if domain == base_domain:
-            if ipv4 and settings_get("misc.network.dns_exposure") in ["both", "ipv4"]:
+            if ipv4_is_exposed:
                 extra.append((f"*{suffix}", ttl, "A", ipv4))
 
             if ipv6:

@@ -140,6 +140,8 @@ class MyDiagnoser(Diagnoser):
         if not ipversions:
             return
 
+        dns_exposure = settings_get("misc.network.dns_exposure")
+
         for domain in domains:
             # i18n: diagnosis_http_bad_status_code
             # i18n: diagnosis_http_connection_error
@@ -149,10 +151,7 @@ class MyDiagnoser(Diagnoser):
             if all(
                 results[ipversion][domain]["status"] == "ok" for ipversion in ipversions
             ):
-                if 4 in ipversions and settings_get("misc.network.dns_exposure") in [
-                    "both",
-                    "ipv4",
-                ]:
+                if 4 in ipversions and dns_exposure in ["both", "ipv4"]:
                     self.do_hairpinning_test = True
                 yield dict(
                     meta={"domain": domain},
@@ -190,9 +189,10 @@ class MyDiagnoser(Diagnoser):
                     )
                     AAAA_status = dnsrecords.get("data", {}).get("AAAA:@")
 
-                    return AAAA_status in ["OK", "WRONG"] or settings_get(
-                        "misc.network.dns_exposure"
-                    ) in ["both", "ipv6"]
+                    return AAAA_status in ["OK", "WRONG"] or dns_exposure in [
+                        "both",
+                        "ipv6",
+                    ]
 
                 if failed == 4 or ipv6_is_important_for_this_domain():
                     yield dict(

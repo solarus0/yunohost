@@ -82,22 +82,45 @@ BORING_LOG_LINES = [
 ]
 
 
-def _update_log_cache_symlinks(since_days_ago=365):
-    cutoff_time = time.time() - since_days_ago * 24 * 3600
+def _list_recent_logs(since_days_ago: int) -> list[tuple[str, float]]:
+    """
+    List the names and modification times of the logs modified since a given number of days
+    """
+    since = time.time() - since_days_ago * 24 * 3600
 
-    logs = glob.iglob(OPERATIONS_PATH + "*.yml")
-    for log_md in logs:
-        if os.path.getmtime(log_md) < cutoff_time:
-            # Let's ignore old files because hmpf reading a shitload of yml is not free
+    # Old logs are never deleted, so there may be thousands of them. Ignore most of them just
+    # by looking at the date in their name, with some margin because it corresponds to the
+    # start of the operation, whereas the modification time corresponds to its end
+    oldest_date = time.strftime("%Y%m%d", time.gmtime(since - 7 * 24 * 3600))
+
+    logs = []
+    for file in os.scandir(OPERATIONS_PATH) if os.path.isdir(OPERATIONS_PATH) else []:
+        if not file.name.endswith(".yml") or file.name.startswith("."):
             continue
+        date = file.name[:8]
+        if date.isdigit() and date < oldest_date:
+            continue
+        mtime = file.stat().st_mtime
+        if mtime > since:
+            logs.append((file.name[: -len(".yml")], mtime))
 
-        name = log_md.split("/")[-1][: -len(".yml")]
+    return logs
+
+
+def _update_log_cache_symlinks(logs):
+    def is_up_to_date(symlink, mtime):
+        # NB: lstat is about the symlink itself, and not its target
+        try:
+            return os.lstat(symlink).st_mtime >= mtime
+        except FileNotFoundError:
+            return False
+
+    # Let's only consider the recent logs because hmpf reading a shitload of yml is not free
+    for name, mtime in logs:
+        log_md = os.path.join(OPERATIONS_PATH, f"{name}.yml")
         parent_symlink = os.path.join(OPERATIONS_PATH, f".{name}.parent.yml")
         success_symlink = os.path.join(OPERATIONS_PATH, f".{name}.success")
-        if os.path.islink(parent_symlink) and (
-            os.path.islink(success_symlink)
-            and os.path.getmtime(success_symlink) < os.path.getmtime(log_md)
-        ):
+        if os.path.islink(parent_symlink) and is_up_to_date(success_symlink, mtime):
             continue
 
         try:
@@ -109,9 +132,7 @@ def _update_log_cache_symlinks(since_days_ago=365):
             logger.error(m18n.n("log_corrupted_md_file", md_file=log_md, error=e))
             continue
 
-        if not os.path.islink(success_symlink) or os.path.getmtime(
-            success_symlink
-        ) < os.path.getmtime(log_md):
+        if not is_up_to_date(success_symlink, mtime):
             success = metadata.get("success", "?")
             if success is True:
                 success_target = "/usr/bin/true"
@@ -120,9 +141,12 @@ def _update_log_cache_symlinks(since_days_ago=365):
             else:
                 success_target = "/dev/null"
             try:
+                # It may already exist if we created it before the end of the operation
+                if os.path.islink(success_symlink):
+                    os.remove(success_symlink)
                 os.symlink(success_target, success_symlink)
             except Exception as e:
-                logger.warning(f"Failed to create symlink {parent_symlink} ? {e}")
+                logger.warning(f"Failed to create symlink {success_symlink} ? {e}")
 
         if not os.path.islink(parent_symlink):
             parent = metadata.get("parent")
@@ -154,15 +178,9 @@ def log_list(
 
     operations = {}
 
-    _update_log_cache_symlinks(since_days_ago)
-
-    since = time.time() - since_days_ago * 24 * 3600
-    logs = [
-        x.split("/")[-1]
-        for x in glob.iglob(OPERATIONS_PATH + "*.yml")
-        if os.path.getmtime(x) > since
-    ]
-    logs = list(reversed(sorted(logs)))
+    recent_logs = _list_recent_logs(since_days_ago)
+    _update_log_cache_symlinks(recent_logs)
+    logs = sorted((f"{name}.yml" for name, _ in recent_logs), reverse=True)
 
     if not with_suboperations:
 
@@ -873,6 +891,11 @@ class OperationLogger:
             and not self.sse_only
         ):
             error.log_ref = self.name
+
+        # This list is about the ongoing operations. Otherwise, we would keep all
+        # operations (and their context) in memory forever in the API
+        if self in self._instances:
+            self._instances.remove(self)
 
         if self.ended_at is not None or self.started_at is None:
             return

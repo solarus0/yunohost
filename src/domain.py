@@ -476,8 +476,7 @@ def domain_remove(
 
     # Check domain is not the main domain
     if domain == _get_maindomain():
-        other_domains = _get_domains()
-        other_domains.remove(domain)
+        other_domains = [d for d in _get_domains() if d != domain]
 
         if other_domains:
             raise YunohostValidationError(

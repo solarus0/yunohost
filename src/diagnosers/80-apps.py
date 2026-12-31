@@ -26,6 +26,7 @@ from packaging import version
 from ..app import APPS_SETTING_PATH, AppInfo, app_list
 from ..app_catalog import SecurityIssueInfos, _load_security_issues_list
 from ..diagnosis import Diagnoser
+from ..utils.process import run_shell
 from ..utils.system import debian_version
 
 logger = logging.getLogger("yunohost.diagnosis")
@@ -162,7 +163,7 @@ class MyDiagnoser(Diagnoser):
         ]
         for deprecated_helper in deprecated_helpers:
             if (
-                os.system(
+                run_shell(
                     f"grep -hr '{deprecated_helper}' {app_setting_path}/scripts/ | grep -v -q '^\\s*#'"
                 )
                 == 0
@@ -171,7 +172,7 @@ class MyDiagnoser(Diagnoser):
 
         old_arg_regex = r"^domain=\${?[0-9]"
         if (
-            os.system(f"grep -q '{old_arg_regex}' {app_setting_path}/scripts/install")
+            run_shell(f"grep -q '{old_arg_regex}' {app_setting_path}/scripts/install")
             == 0
         ):
             yield ("error", "diagnosis_apps_deprecated_practices")

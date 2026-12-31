@@ -36,7 +36,7 @@ from . import migrations as migrations_module
 from .log import OperationLogger, is_unit_operation
 from .utils.error import YunohostError, YunohostValidationError
 from .utils.file_utils import chown, cp, mkdir, read_yaml, rm, write_to_yaml
-from .utils.process import call_async_output
+from .utils.process import call_async_output, run_shell
 from .utils.system import (
     _apt_log_line_is_relevant,
     _dump_sources_list,
@@ -231,17 +231,17 @@ def tools_postinstall(
                 else:
                     raise YunohostValidationError("dyndns_unavailable", domain=domain)
 
-    if os.system("nft -V >/dev/null 2>/dev/null") != 0:
+    if run_shell("nft -V >/dev/null 2>/dev/null") != 0:
         raise YunohostValidationError(
             "nftables does not seems to be working on your setup. You may be in a container or your kernel does have the proper modules loaded. Sometimes, rebooting the machine may solve the issue.",
             raw_msg=True,
         )
 
     internet_ok = False
-    if os.system("ping -c1 -w3 yunohost.org >/dev/null") == 0:
+    if run_shell("ping -c1 -w3 yunohost.org >/dev/null") == 0:
         internet_ok = True
-    elif os.system("ping -c1 -w3 8.8.8.8 >/dev/null") == 0:
-        if os.system("timeout 3 dig +short yunohost.org") == 0:
+    elif run_shell("ping -c1 -w3 8.8.8.8 >/dev/null") == 0:
+        if run_shell("timeout 3 dig +short yunohost.org") == 0:
             # yunohost.org does resolves, and 8.8.8.8 pings ... most likely yunohost.org is down?
             logger.warning(
                 "This machine can ping the Internet and resolve DNS, but not yunohost.org? Maybe there's currently an outage on yunohost.org infrastructure which may or may not impact the postinstall process..."
@@ -298,7 +298,7 @@ def tools_postinstall(
     # Init migrations (skip them, no need to run them on a fresh system)
     _skip_all_migrations()
 
-    os.system("touch /etc/yunohost/installed")
+    run_shell("touch /etc/yunohost/installed")
 
     # Enable and start YunoHost firewall at boot time
     _run_service_command("enable", "nftables")
@@ -1141,7 +1141,7 @@ class Migration:
                     "%Y%m%d-%H%M%S", time.gmtime()
                 )
                 mkdir(backup_folder, 0o750, parents=True)
-                os.system("systemctl stop slapd")
+                run_shell("systemctl stop slapd")
                 cp("/etc/ldap", f"{backup_folder}/ldap_config", recursive=True)
                 cp("/var/lib/ldap", f"{backup_folder}/ldap_db", recursive=True)
                 cp(
@@ -1154,7 +1154,7 @@ class Migration:
                     "migration_ldap_can_not_backup_before_migration", error=str(e)
                 )
             finally:
-                os.system("systemctl start slapd")
+                run_shell("systemctl start slapd")
 
             try:
                 run(self, backup_folder)
@@ -1163,7 +1163,7 @@ class Migration:
                     logger.warning(
                         m18n.n("migration_ldap_migration_failed_trying_to_rollback")
                     )
-                    os.system("systemctl stop slapd")
+                    run_shell("systemctl stop slapd")
                     # To be sure that we don't keep some part of the old config
                     rm("/etc/ldap", force=True, recursive=True)
                     cp(f"{backup_folder}/ldap_config", "/etc/ldap", recursive=True)
@@ -1178,7 +1178,7 @@ class Migration:
                         "/etc/yunohost/apps",
                         recursive=True,
                     )
-                    os.system("systemctl start slapd")
+                    run_shell("systemctl start slapd")
                     rm(backup_folder, force=True, recursive=True)
                     logger.info(m18n.n("migration_ldap_rollback_success"))
                 raise

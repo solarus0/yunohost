@@ -28,6 +28,7 @@ from ..domain import domain_list
 from ..settings import settings_get
 from ..utils.dns import is_special_use_tld
 from ..utils.file_utils import mkdir, read_file, rm
+from ..utils.process import run_shell
 
 DIAGNOSIS_SERVER = "diagnosis.yunohost.org"
 
@@ -63,7 +64,7 @@ class MyDiagnoser(Diagnoser):
         self.nonce = "".join(random.choice("0123456789abcedf") for i in range(16))
         rm("/var/www/.well-known/ynh-diagnosis/", recursive=True, force=True)
         mkdir("/var/www/.well-known/ynh-diagnosis/", parents=True, mode=0o0775)
-        os.system("touch /var/www/.well-known/ynh-diagnosis/%s" % self.nonce)
+        run_shell("touch /var/www/.well-known/ynh-diagnosis/%s" % self.nonce)
 
         if not domains_to_check:
             return

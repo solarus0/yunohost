@@ -30,7 +30,7 @@ from typing import Any
 from ..app_catalog import SecurityIssueInfos, _load_security_issues_list
 from ..diagnosis import Diagnoser
 from ..utils.file_utils import read_file, read_json, write_to_json
-from ..utils.process import check_output
+from ..utils.process import check_output, run_shell
 from ..utils.system import (
     debian_version,
     dpkg_compare_version,
@@ -196,7 +196,7 @@ class MyDiagnoser(Diagnoser):  # type: ignore
         # Note that we grep this from the policy for libc6, because it's hard to know exactly which apt repo
         # is configured (it may not be simply debian.org)
         if (
-            os.system(
+            run_shell(
                 "apt policy libc6 2>/dev/null | grep '^\\s*500' | awk '{print $3}' | tr '/' ' ' | awk '{print $1}' | grep -q 'stable'"
             )
             == 0
@@ -232,7 +232,7 @@ class MyDiagnoser(Diagnoser):  # type: ignore
         for package in packages_to_check:
             cmd = "dpkg --list | grep '^ii' | grep gbp | grep -q -w %s" % package
             # If version currently installed is not from sury, nothing to report
-            if os.system(cmd) != 0:
+            if run_shell(cmd) != 0:
                 continue
 
             cmd = (
@@ -244,7 +244,7 @@ class MyDiagnoser(Diagnoser):  # type: ignore
 
     def backports_in_sources_list(self) -> bool:
         cmd = "grep -q -nr '^ *deb .*-backports' /etc/apt/sources.list*"
-        return os.system(cmd) == 0
+        return run_shell(cmd) == 0
 
     def number_of_recent_auth_failure(self) -> int:
         # Those syslog facilities correspond to auth and authpriv

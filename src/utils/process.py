@@ -43,6 +43,16 @@ def check_output(args, stderr=subprocess.STDOUT, shell=True, **kwargs) -> str:
     )
 
 
+def run_shell(command: str) -> int:
+    """
+    Run a shell command and return its exit code
+
+    Same thing as os.system(), which should not be used: it would freeze the whole API while
+    the command is running, contrarily to subprocess which is patched by gevent.
+    """
+    return subprocess.call(command, shell=True)
+
+
 def call_async_output(args, callback, **kwargs) -> int | None:
     """Run command and provide its output asynchronously
 

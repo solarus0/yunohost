@@ -696,7 +696,7 @@ def user_info(username: str) -> UserInfos:
         is_limited = not re.match("0[bkMGT]?", userquota)
         storage_use = "?"
 
-        if service_status("dovecot")["status"] != "running":
+        if service_status("dovecot", check_conf=False)["status"] != "running":
             logger.warning(m18n.n("mailbox_used_space_dovecot_down"))
         elif username not in user_permission_info("mail.main")["corresponding_users"]:
             logger.debug(m18n.n("mailbox_disabled", user=username))

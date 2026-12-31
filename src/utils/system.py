@@ -23,14 +23,14 @@ import os
 import re
 import subprocess
 from collections.abc import Generator
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
 from debian import debian_support
 
 from ..utils.error import YunohostError
-from .process import check_output
+from .process import check_output, run_shell
 
 logger = logging.getLogger("yunohost.utils.packages")
 
@@ -69,6 +69,25 @@ def system_arch() -> Literal["amd64", "i386", "armhf", "arm64"]:
 def dpkg_list_installed_packages() -> list[str]:
     command = r"dpkg --list | grep -P '^ii\s*' | tr ':' ' ' | awk '{print $2}'"
     return list(set(check_output(command).strip().split("\n")))
+
+
+def dpkg_list_installed_packages_cached() -> frozenset[str]:
+    """
+    Same thing as dpkg_list_installed_packages, but the result is reused until the next change
+    in the dpkg database
+    """
+    return _dpkg_list_installed_packages(os.stat("/var/lib/dpkg/status").st_mtime_ns)
+
+
+@lru_cache(maxsize=1)
+def _dpkg_list_installed_packages(dpkg_status_mtime: int) -> frozenset[str]:
+    output = check_output(
+        "dpkg-query --show --showformat='${db:Status-Status} ${Package}\\n' 2>/dev/null"
+    )
+    lines = [line.split() for line in output.split("\n")]
+    return frozenset(
+        line[1] for line in lines if len(line) == 2 and line[0] == "installed"
+    )
 
 
 def dpkg_package_version(package):
@@ -205,7 +224,7 @@ def dpkg_is_broken() -> bool:
 
 
 def dpkg_lock_available() -> bool:
-    return os.system("lsof /var/lib/dpkg/lock >/dev/null") != 0
+    return run_shell("lsof /var/lib/dpkg/lock >/dev/null") != 0
 
 
 def _list_upgradable_apt_packages() -> Generator[dict[str, str], None, None]:

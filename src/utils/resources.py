@@ -33,7 +33,7 @@ from ..utils.error import YunohostError, YunohostValidationError
 from ..utils.system import debian_version, debian_version_id, system_arch
 from .file_utils import chmod, chown, mkdir, rm, write_to_file
 from .misc import random_ascii
-from .process import check_output
+from .process import check_output, run_shell
 
 logger = getLogger("yunohost.utils.resources")
 
@@ -825,13 +825,13 @@ class SystemuserAppResource(AppResource):
         # FIXME : validate that no yunohost user exists with that name?
         # and/or that no system user exists during install ?
 
-        if os.system(f"getent passwd {self.app} >/dev/null 2>/dev/null") != 0:
+        if run_shell(f"getent passwd {self.app} >/dev/null 2>/dev/null") != 0:
             # FIXME: improve logging ? os.system wont log stdout / stderr
             cmd = f"useradd --system --user-group {self.app} --home-dir {self.home} --no-create-home"
-            ret = os.system(cmd)
+            ret = run_shell(cmd)
             assert ret == 0, f"useradd command failed with exit code {ret}"
 
-        if os.system(f"getent passwd {self.app} >/dev/null 2>/dev/null") != 0:
+        if run_shell(f"getent passwd {self.app} >/dev/null 2>/dev/null") != 0:
             raise YunohostError(
                 f"Failed to create system user for {self.app}", raw_msg=True
             )
@@ -849,20 +849,20 @@ class SystemuserAppResource(AppResource):
         elif "sftp.app" in groups:
             groups.remove("sftp.app")
 
-        os.system(f"usermod -G {','.join(groups)} {self.app}")
+        run_shell(f"usermod -G {','.join(groups)} {self.app}")
 
         # Update home dir
         raw_user_line_in_etc_passwd = check_output(f"getent passwd {self.app}").strip()
         user_infos = raw_user_line_in_etc_passwd.split(":")
         current_home = user_infos[5]
         if current_home != self.home:
-            ret = os.system(f"usermod --home {self.home} {self.app} 2>/dev/null")
+            ret = run_shell(f"usermod --home {self.home} {self.app} 2>/dev/null")
             # Most of the time this won't work because apparently we can't change the home dir while being logged-in -_-
             # So we gotta brute force by replacing the line in /etc/passwd T_T
             if ret != 0:
                 user_infos[5] = self.home
                 new_raw_user_line_in_etc_passwd = ":".join(user_infos)
-                os.system(
+                run_shell(
                     f"sed -i 's@{raw_user_line_in_etc_passwd}@{new_raw_user_line_in_etc_passwd}@g' /etc/passwd"
                 )
 
@@ -877,11 +877,11 @@ class SystemuserAppResource(AppResource):
         else:
             self.delete_setting("mail_pwd")
             if (
-                os.system(
+                run_shell(
                     f"grep --quiet ' {self.app}$' /etc/postfix/app_senders_login_maps"
                 )
                 == 0
-                or os.system(
+                or run_shell(
                     f"grep --quiet '^{self.app}:' /etc/dovecot/app-senders-passwd"
                 )
                 == 0
@@ -891,27 +891,27 @@ class SystemuserAppResource(AppResource):
     def deprovision(self, context: Dict = {}):
         from ..app import regen_mail_app_user_config_for_dovecot_and_postfix
 
-        if os.system(f"getent passwd {self.app} >/dev/null 2>/dev/null") == 0:
-            os.system(f"deluser {self.app} >/dev/null")
-        if os.system(f"getent passwd {self.app} >/dev/null 2>/dev/null") == 0:
+        if run_shell(f"getent passwd {self.app} >/dev/null 2>/dev/null") == 0:
+            run_shell(f"deluser {self.app} >/dev/null")
+        if run_shell(f"getent passwd {self.app} >/dev/null 2>/dev/null") == 0:
             raise YunohostError(
                 f"Failed to delete system user for {self.app}", raw_msg=True
             )
 
-        if os.system(f"getent group {self.app} >/dev/null 2>/dev/null") == 0:
-            os.system(f"delgroup {self.app} >/dev/null")
-        if os.system(f"getent group {self.app} >/dev/null 2>/dev/null") == 0:
+        if run_shell(f"getent group {self.app} >/dev/null 2>/dev/null") == 0:
+            run_shell(f"delgroup {self.app} >/dev/null")
+        if run_shell(f"getent group {self.app} >/dev/null 2>/dev/null") == 0:
             raise YunohostError(
                 f"Failed to delete system user for {self.app}", raw_msg=True
             )
 
         self.delete_setting("mail_pwd")
         if (
-            os.system(
+            run_shell(
                 f"grep --quiet ' {self.app}$' /etc/postfix/app_senders_login_maps"
             )
             == 0
-            or os.system(f"grep --quiet '^{self.app}:' /etc/dovecot/app-senders-passwd")
+            or run_shell(f"grep --quiet '^{self.app}:' /etc/dovecot/app-senders-passwd")
             == 0
         ):
             regen_mail_app_user_config_for_dovecot_and_postfix()
@@ -1405,7 +1405,7 @@ class PortsResource(AppResource):
     def _port_is_used(self, port):
         # FIXME : this could be less brutal than two os.system...
         used_by_process = (
-            os.system(
+            run_shell(
                 "ss --numeric --listening --tcp --udp | awk '{print$5}' | grep --quiet --extended-regexp ':%s$'"
                 % port
             )
@@ -1413,7 +1413,7 @@ class PortsResource(AppResource):
         )
         # This second command is mean to cover (most) case where an app is using a port yet ain't currently using it for some reason (typically service ain't up)
         used_by_app = (
-            os.system(
+            run_shell(
                 f"grep --quiet --extended-regexp \"port(_[^:]+)?: '?{port}'?\" --exclude=/etc/yunohost/apps/{self.app}/settings.yml /etc/yunohost/apps/*/settings.yml"
             )
             == 0
@@ -1557,10 +1557,10 @@ class DatabaseAppResource(AppResource):
 
     def db_exists(self, db_name):
         if self.dbtype == "mysql":
-            return os.system(f"mariadb-show | grep -q -w '{db_name}' 2>/dev/null") == 0
+            return run_shell(f"mariadb-show | grep -q -w '{db_name}' 2>/dev/null") == 0
         elif self.dbtype == "postgresql":
             return (
-                os.system(
+                run_shell(
                     f"sudo --login --user=postgres psql '{db_name}' -c ';' >/dev/null 2>/dev/null"
                 )
                 == 0
@@ -1807,7 +1807,7 @@ class RubyAppResource(AppResource):
             "libyaml-dev",
             "zlib1g-dev",
         ]:
-            if os.system(f'dpkg --list | grep -q "^ii\\s*{package}"') != 0:
+            if run_shell(f'dpkg --list | grep -q "^ii\\s*{package}"') != 0:
                 raise YunohostValidationError(f"{package} is required to install Ruby")
 
         self.update_rbenv()

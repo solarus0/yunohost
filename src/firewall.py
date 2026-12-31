@@ -31,6 +31,7 @@ from moulinette import m18n
 from .regenconf import regen_conf
 from .service import _run_service_command
 from .utils.error import YunohostError, YunohostValidationError
+from .utils.process import run_shell
 from .utils.system import get_ssh_ports
 
 logger: Any = getLogger("yunohost.firewall")
@@ -204,7 +205,7 @@ class YunoFirewall:
         return True
 
     def clear(self) -> None:
-        os.system("systemctl stop nftables")
+        run_shell("systemctl stop nftables")
 
 
 class YunoUPnP:
@@ -335,7 +336,7 @@ class YunoUPnP:
             return
         if not self.enabled():
             # Enable cron timer
-            os.system("systemctl enable yunohost-firewall-upnp.timer --now --quiet ")
+            run_shell("systemctl enable yunohost-firewall-upnp.timer --now --quiet ")
             self.enabled(True)
 
     def close_ports(self) -> None:
@@ -362,7 +363,7 @@ class YunoUPnP:
     def disable(self) -> None:
         if self.enabled():
             # Disable cron timer
-            os.system("systemctl disable yunohost-firewall-upnp.timer --now --quiet ")
+            run_shell("systemctl disable yunohost-firewall-upnp.timer --now --quiet ")
             self.close_ports()
             self.enabled(False)
 
@@ -613,6 +614,6 @@ def firewall_stop() -> None:
     """
     Stop nftables
     """
-    if os.system("nft list ruleset") != 0:
+    if run_shell("nft list ruleset") != 0:
         raise YunohostError("nftables_unavailable")
     YunoFirewall().clear()

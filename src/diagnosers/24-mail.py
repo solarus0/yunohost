@@ -31,6 +31,7 @@ from ..settings import settings_get
 from ..utils.dns import dig
 from ..utils.file_utils import read_yaml
 from ..utils.mail import get_pending_mails_nb
+from ..utils.process import run_shell
 
 DEFAULT_DNS_BLOCKLIST = "/usr/share/yunohost/dnsbl_list.yml"
 
@@ -82,7 +83,7 @@ class MyDiagnoser(Diagnoser):
             cmd = "/bin/nc -{ipversion} -z -w2 yunohost.org 25".format(
                 ipversion=ipversion
             )
-            if os.system(cmd) != 0:
+            if run_shell(cmd) != 0:
                 yield dict(
                     meta={"test": "outgoing_port_25", "ipversion": ipversion},
                     data={},

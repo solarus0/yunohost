@@ -29,7 +29,7 @@ from ..diagnosis import Diagnoser
 from ..settings import settings_get
 from ..utils.file_utils import download_text, read_file
 from ..utils.network import get_network_interfaces
-from ..utils.process import check_output
+from ..utils.process import check_output, run_shell
 
 logger = logging.getLogger("yunohost.diagnosis")
 
@@ -214,13 +214,13 @@ class MyDiagnoser(Diagnoser):  # type: ignore
         def ping(protocol: int, target: str) -> bool:
             prot = "" if protocol == 4 else "6"
             command = f"ping{prot} -c1 -W 3 {target} >/dev/null 2>/dev/null"
-            return os.system(command) == 0
+            return run_shell(command) == 0
 
         random.shuffle(resolvers)
         return any(ping(protocol, resolver) for resolver in resolvers[:5])
 
     def can_resolve_dns(self) -> bool:
-        return os.system("dig +short ipv4.yunohost.org >/dev/null 2>/dev/null") == 0
+        return run_shell("dig +short ipv4.yunohost.org >/dev/null 2>/dev/null") == 0
 
     def good_resolvconf(self) -> bool:
         content = read_file("/etc/resolv.conf").strip().split("\n")

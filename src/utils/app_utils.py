@@ -48,7 +48,7 @@ from .file_utils import (
     read_toml,
 )
 from .i18n import _value_for_locale
-from .process import check_output
+from .process import check_output, run_shell
 from .system import (
     binary_to_human,
     debian_version,
@@ -633,7 +633,7 @@ def _extract_app_from_folder(path: str) -> tuple[AppManifest, str]:
         # Change the last edit time which is used in _make_tmp_workdir_for_app
         # to cleanup old dir ... otherwise it may end up being incorrectly removed
         # at the end of the safety-backup-before-upgrade :/
-        os.system(f"touch {extracted_app_folder}")
+        run_shell(f"touch {extracted_app_folder}")
     else:
         try:
             shutil.unpack_archive(path, extracted_app_folder)
@@ -1219,7 +1219,7 @@ def _make_tmp_workdir_for_app(app: str | None = None) -> str:
 
     # Copy existing app scripts, conf, ... if an app arg was provided
     if app:
-        os.system(f"cp -a {APPS_SETTING_PATH}/{app}/* {tmpdir}")
+        run_shell(f"cp -a {APPS_SETTING_PATH}/{app}/* {tmpdir}")
 
     return tmpdir
 
@@ -1239,14 +1239,16 @@ def _assert_system_is_sane_for_app(manifest: AppManifest, when: Literal["pre", "
     # Wait if a service is reloading
     test_nb = 0
 
-    while test_nb < 16:
-        if not any(s for s in services if service_status(s)["status"] == "reloading"):
+    while True:
+        services_status = service_status(services, check_conf=False)
+        if test_nb >= 16 or not any(
+            status["status"] == "reloading" for status in services_status.values()
+        ):
             break
         time.sleep(0.5)
         test_nb += 1
 
     # List services currently down and raise an exception if any are found
-    services_status = {s: service_status(s) for s in services}
     faulty_services = [
         f"{s} ({status['status']})"
         for s, status in services_status.items()

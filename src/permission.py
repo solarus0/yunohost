@@ -20,7 +20,6 @@
 
 import copy
 import grp
-import os
 import random
 import re
 from logging import getLogger
@@ -38,6 +37,7 @@ from moulinette import m18n
 
 from .utils.error import YunohostError, YunohostValidationError
 from .utils.file_utils import read_yaml, write_to_yaml
+from .utils.process import run_shell
 
 if TYPE_CHECKING:
     from .utils.logging import YunohostLogger
@@ -717,8 +717,8 @@ def _sync_permissions_with_ldap() -> None:
     logger.debug("Permissions were resynchronized to LDAP")
 
     # Reload/invalidate sssd cache to full propagate the changes
-    os.system("sss_cache --users")
-    os.system("sss_cache --groups")
+    run_shell("sss_cache --users")
+    run_shell("sss_cache --groups")
 
 
 def _update_app_permission_setting(

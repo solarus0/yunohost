@@ -40,7 +40,7 @@ from .utils.file_utils import (
     write_to_yaml,
 )
 from .utils.process import check_output
-from .utils.system import get_ssh_ports
+from .utils.system import dpkg_list_installed_packages_cached, get_ssh_ports
 
 MOULINETTE_LOCK = "/var/run/moulinette_yunohost.lock"
 
@@ -167,7 +167,7 @@ def service_start(names):
         if _run_service_command("start", name):
             logger.success(m18n.n("service_started", service=name))
         else:
-            if service_status(name)["status"] != "running":
+            if service_status(name, check_conf=False)["status"] != "running":
                 logs = _get_journalctl_logs(name, number=25)
                 if Moulinette.interface.type != "api":
                     logger.error(logs)
@@ -194,7 +194,7 @@ def service_stop(names):
         if _run_service_command("stop", name):
             logger.success(m18n.n("service_stopped", service=name))
         else:
-            if service_status(name)["status"] != "inactive":
+            if service_status(name, check_conf=False)["status"] != "inactive":
                 logs = _get_journalctl_logs(name, number=25)
                 if Moulinette.interface.type != "api":
                     logger.error(logs)
@@ -220,7 +220,7 @@ def service_reload(names):
         if _run_service_command("reload", name):
             logger.success(m18n.n("service_reloaded", service=name))
         else:
-            if service_status(name)["status"] != "running":
+            if service_status(name, check_conf=False)["status"] != "running":
                 logs = _get_journalctl_logs(name, number=25)
                 if Moulinette.interface.type != "api":
                     logger.error(logs)
@@ -246,7 +246,7 @@ def service_restart(names):
         if _run_service_command("restart", name):
             logger.success(m18n.n("service_restarted", service=name))
         else:
-            if service_status(name)["status"] != "running":
+            if service_status(name, check_conf=False)["status"] != "running":
                 logs = _get_journalctl_logs(name, number=25)
                 if Moulinette.interface.type != "api":
                     logger.error(logs)
@@ -298,7 +298,7 @@ def service_reload_or_restart(names, test_conf=True):
         if _run_service_command("reload-or-restart", name):
             logger.success(m18n.n("service_reloaded_or_restarted", service=name))
         else:
-            if service_status(name)["status"] != "running":
+            if service_status(name, check_conf=False)["status"] != "running":
                 logs = _get_journalctl_logs(name, number=25)
                 if Moulinette.interface.type != "api":
                     logger.error(logs)
@@ -347,12 +347,13 @@ def service_disable(names):
             raise YunohostError("service_disable_failed", service=name)
 
 
-def service_status(names=[]):
+def service_status(names=[], check_conf=True):
     """
     Show status information about one or more services (all by default)
 
     Keyword argument:
         names -- Services name to show
+        check_conf -- Also check the configuration, which can be slow (eg nginx -t)
 
     """
     services = _get_services()
@@ -380,7 +381,8 @@ def service_status(names=[]):
     services = {k: v for k, v in services.items() if v.get("status", "") is not None}
 
     output = {
-        s: _get_and_format_service_status(s, infos) for s, infos in services.items()
+        s: _get_and_format_service_status(s, infos, check_conf)
+        for s, infos in services.items()
     }
 
     if len(names) == 1:
@@ -415,7 +417,7 @@ def _get_service_information_from_systemd(service):
         return (unit, service)
 
 
-def _get_and_format_service_status(service, infos):
+def _get_and_format_service_status(service, infos, check_conf=True):
     systemd_service = infos.get("actual_systemd_service", service)
     raw_status, raw_service = _get_service_information_from_systemd(systemd_service)
 
@@ -494,7 +496,7 @@ def _get_and_format_service_status(service, infos):
         output["status"] = "unknown"
 
     # 'test_status' is an optional field to test the status of the service using a custom command
-    if "test_conf" in infos:
+    if check_conf and "test_conf" in infos:
         p = subprocess.Popen(
             infos["test_conf"],
             shell=True,
@@ -711,21 +713,17 @@ def _get_services():
         for name, infos in services.items()
         if infos.get("ignore_if_package_is_not_installed")
     ]
+    installed_packages = dpkg_list_installed_packages_cached()
     for name in services_with_package_condition:
         package = services[name]["ignore_if_package_is_not_installed"]
-        if (
-            check_output(
-                f"dpkg-query --show --showformat='${{db:Status-Status}}' '{package}' 2>/dev/null || true"
-            )
-            != "installed"
-        ):
+        if package not in installed_packages:
             del services[name]
 
-    php_fpm_versions = check_output(
-        r"dpkg --list | grep -P '^ii\s*php\d.\d-fpm' | awk '{print $2}' | grep -o -P '\d.\d' || true",
-        cwd="/tmp",
+    php_fpm_versions = sorted(
+        match.group(1)
+        for package in installed_packages
+        if (match := re.fullmatch(r"php(\d\.\d)-fpm", package))
     )
-    php_fpm_versions = [v for v in php_fpm_versions.split("\n") if v.strip()]
 
     for version in php_fpm_versions:
         # Skip php 7.3 which is most likely dead after buster->bullseye migration

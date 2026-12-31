@@ -78,6 +78,7 @@ from .utils.file_utils import (
     rm,
     write_to_file,
 )
+from .utils.process import run_shell
 
 if TYPE_CHECKING:
     from pydantic.typing import AbstractSetIntStr, MappingIntStrAny
@@ -1663,7 +1664,7 @@ def app_remove(
         # setting names change (e.g. install_dir instead of final_path) and
         # running the old remove script doesnt make sense anymore ...
         tmp_workdir_for_app = _make_tmp_workdir_for_app()
-        os.system(f"cp -a {force_workdir}/* {tmp_workdir_for_app}/")
+        run_shell(f"cp -a {force_workdir}/* {tmp_workdir_for_app}/")
     else:
         tmp_workdir_for_app = _make_tmp_workdir_for_app(app=app)
 
@@ -2627,7 +2628,7 @@ def regen_mail_app_user_config_for_dovecot_and_postfix(
         write_to_file(app_senders_map, content)
         chmod(app_senders_map, 0o440)
         chown(app_senders_map, "postfix", "root")
-        ret = os.system(f"postmap {app_senders_map} 2>/dev/null")
+        ret = run_shell(f"postmap {app_senders_map} 2>/dev/null")
         if ret != 0:
             logger.error(f"Uhoh, failed to run 'postmap {app_senders_map}' ?!")
         chmod(app_senders_map + ".db", 0o640)

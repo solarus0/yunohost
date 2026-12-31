@@ -23,6 +23,7 @@ import os
 from ..diagnosis import Diagnoser
 from ..regenconf import _calculate_hash, _get_regenconf_infos
 from ..settings import settings_get
+from ..utils.process import run_shell
 from ..utils.system import get_ssh_ports
 
 
@@ -55,7 +56,7 @@ class MyDiagnoser(Diagnoser):
 
         if (
             any(f["path"] == "/etc/ssh/sshd_config" for f in regenconf_modified_files)
-            and os.system(
+            and run_shell(
                 "grep -q '^ *AllowGroups\\|^ *AllowUsers' /etc/ssh/sshd_config"
             )
             != 0

@@ -18,6 +18,7 @@
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 #
 
+import datetime
 import grp
 import os
 import pwd
@@ -25,6 +26,7 @@ import pwd
 import pytest
 import requests
 import requests_mock
+import yaml
 from moulinette import m18n
 from yunohost.utils.error import YunohostError
 from yunohost.utils.file_utils import (
@@ -42,6 +44,8 @@ from yunohost.utils.file_utils import (
     write_to_file,
     write_to_json,
     write_to_yaml,
+    yaml_dump,
+    yaml_load,
 )
 
 
@@ -112,7 +116,7 @@ def test_read_yaml(test_yaml):
 def test_read_yaml_cannot_read(test_yaml, mocker):
     error = "foobar"
 
-    mocker.patch("yaml.safe_load", side_effect=Exception(error))
+    mocker.patch("yaml.load", side_effect=Exception(error))
     with pytest.raises(YunohostError) as exception:
         read_yaml(str(test_yaml))
 
@@ -574,3 +578,34 @@ def test_download_json_bad_json(test_url):
         mock.register_uri("GET", test_url, text="notjsonlol")
         with pytest.raises(YunohostError):
             download_json(test_url)
+
+
+def test_yaml_load_and_dump_are_equivalent_to_pyyaml():
+    data = {
+        "string": "yolo",
+        "unicode": "é à ù 🥐 \xa0",
+        "multiline": "foo\n  bar\n\n",
+        "looks_like_something_else": [
+            "yes",
+            "0o755",
+            "1e3",
+            "2024-01-01",
+            "null",
+            "",
+            " ",
+        ],
+        "long": "lorem ipsum: 'dolor' " * 20,
+        "types": [1, 1.5, True, None, datetime.datetime(2024, 1, 2, 3, 4, 5)],
+        "nested": {"b": {"d": [], "c": {}}, "a": [{"x": 1}, [2]]},
+    }
+    content = yaml_dump(data)
+    assert content == yaml.safe_dump(data, default_flow_style=False)
+    assert yaml_load(content) == yaml.safe_load(content) == data
+    assert list(yaml_load("b: 1\na: 2")) == ["b", "a"]
+
+
+def test_yaml_load_and_dump_are_safe():
+    with pytest.raises(yaml.YAMLError):
+        yaml_load("!!python/object/apply:os.system ['true']")
+    with pytest.raises(yaml.YAMLError):
+        yaml_dump({"foo": object()})

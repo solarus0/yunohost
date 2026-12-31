@@ -35,7 +35,6 @@ from typing import (
     cast,
 )
 
-import yaml
 from moulinette import Moulinette, m18n
 from packaging import version
 
@@ -46,6 +45,8 @@ from .file_utils import (
     cp,
     read_file,
     read_toml,
+    yaml_dump,
+    yaml_load,
 )
 from .i18n import _value_for_locale
 from .process import check_output
@@ -129,7 +130,7 @@ def _get_app_settings(app: str) -> dict[str, Any]:
 
     try:
         with open(app_setting_path) as f:
-            settings = yaml.safe_load(f) or {}
+            settings = yaml_load(f) or {}
         # If label contains unicode char, this may later trigger issues when building strings...
         # FIXME: this should be propagated to read_yaml so that this fix applies everywhere I think...
         settings = {k: v for k, v in settings.items()}
@@ -170,7 +171,7 @@ def _set_app_settings(app: str, settings: dict[str, Any]) -> None:
 
     """
     with open(os.path.join(APPS_SETTING_PATH, app, "settings.yml"), "w") as f:
-        yaml.safe_dump(settings, f, default_flow_style=False)
+        yaml_dump(settings, f)
 
     if app in app_settings_cache_timestamp:
         del app_settings_cache_timestamp[app]

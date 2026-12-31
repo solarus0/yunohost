@@ -27,13 +27,12 @@ from difflib import unified_diff
 from logging import getLogger
 from typing import TYPE_CHECKING, Any, cast
 
-import yaml
 from moulinette import m18n
 
 from .hook import hook_callback, hook_list
 from .log import is_unit_operation
 from .utils.error import YunohostError
-from .utils.file_utils import mkdir
+from .utils.file_utils import mkdir, yaml_dump, yaml_load
 from .utils.process import check_output
 
 BASE_CONF_PATH = "/var/cache/yunohost/regenconf"
@@ -472,7 +471,7 @@ def _get_regenconf_infos():
     """
     try:
         with open(REGEN_CONF_FILE, "r") as f:
-            data = yaml.safe_load(f)
+            data = yaml_load(f)
         # Cleanup legacy
         if "metronome" in data:
             del data["metronome"]
@@ -494,7 +493,7 @@ def _save_regenconf_infos(infos):
 
     try:
         with open(REGEN_CONF_FILE, "w") as f:
-            yaml.safe_dump(infos, f, default_flow_style=False)
+            yaml_dump(infos, f)
     except Exception as e:
         logger.warning(
             f"Error while saving regenconf infos, exception: {e}", exc_info=1

@@ -24,7 +24,7 @@ import os
 import shutil
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, TextIO
+from typing import IO, Any, TextIO
 
 import toml
 import yaml
@@ -84,6 +84,23 @@ def read_json(file_path: str | Path) -> Jsonable:
     return loaded_json
 
 
+def yaml_load(content: str | bytes | IO) -> Any:
+    """
+    Same thing as yaml.safe_load, but ~10 times faster thanks to libyaml (if available)
+    """
+    return yaml.load(content, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+
+
+def yaml_dump(data: Any, stream: IO[str] | None = None) -> Any:
+    """
+    Same thing as yaml.safe_dump, but ~10 times faster thanks to libyaml (if available)
+
+    Returns the yaml as a string if no stream is provided
+    """
+    dumper = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
+    return yaml.dump(data, stream, Dumper=dumper, default_flow_style=False)
+
+
 def read_yaml(file_: str | Path | TextIO) -> Jsonable:
     """
     Safely read a yaml file
@@ -98,7 +115,7 @@ def read_yaml(file_: str | Path | TextIO) -> Jsonable:
 
     # Try to load yaml to check if it's syntaxically correct
     try:
-        loaded_yaml = yaml.safe_load(file_content)  # type: ignore[arg-type]
+        loaded_yaml = yaml_load(file_content)  # type: ignore[arg-type]
     except Exception as e:
         raise YunohostError("corrupted_yaml", ressource=file_path, error=str(e))
 
@@ -235,7 +252,7 @@ def write_to_yaml(file_path: str | Path, data: Jsonable) -> None:
     # Write dict to file
     try:
         with file_path.open("w") as f:
-            yaml.safe_dump(data, f, default_flow_style=False)
+            yaml_dump(data, f)
     except IOError as e:
         raise YunohostError("cannot_write_file", file=file_path, error=str(e))
     except Exception as e:

@@ -26,7 +26,6 @@ from datetime import datetime, timezone
 from glob import glob
 from logging import getLogger
 
-import yaml
 from moulinette import Moulinette, m18n
 
 from .diagnosis import diagnosis_ignore, diagnosis_unignore
@@ -38,6 +37,7 @@ from .utils.file_utils import (
     read_yaml,
     write_to_file,
     write_to_yaml,
+    yaml_load,
 )
 from .utils.process import check_output
 from .utils.system import get_ssh_ports
@@ -761,7 +761,7 @@ def _save_services(services):
     # such that /etc/yunohost/services.yml contains the minimal
     # changes with respect to the base conf
 
-    conf_base = yaml.safe_load(open(SERVICES_CONF_BASE)) or {}
+    conf_base = yaml_load(open(SERVICES_CONF_BASE)) or {}
 
     diff = {}
 

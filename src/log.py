@@ -29,12 +29,11 @@ from logging import INFO, FileHandler, Formatter, getLogger
 from typing import Any
 
 import psutil
-import yaml
 from moulinette import Moulinette, m18n
 from moulinette.core import MoulinetteError
 
 from .utils.error import YunohostError, YunohostValidationError
-from .utils.file_utils import read_file, read_yaml
+from .utils.file_utils import read_file, read_yaml, yaml_dump
 from .utils.logging import SUCCESS
 from .utils.system import get_ynh_package_version
 
@@ -782,7 +781,7 @@ class OperationLogger:
                 k: v for k, v in metadata["env"].items() if k == k.upper()
             }
 
-        dump = yaml.safe_dump(metadata, default_flow_style=False)
+        dump = yaml_dump(metadata)
         for data in self.data_to_redact:
             # N.B. : we need quotes here, otherwise yaml isn't happy about loading the yml later
             dump = dump.replace(data, "'**********'")

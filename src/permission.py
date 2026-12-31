@@ -699,16 +699,16 @@ def _sync_permissions_with_ldap() -> None:
         logger.debug(f"Updating LDAP perm {perm}")
         try:
             # Same note about redundant memberUid vs inheritPermission as before
+            # NB: using sets (rather than lists, which are ordered) is important for ldap.update
+            # to only send the values to add or remove
             ldap.update(
                 f"cn={perm},ou=permission",
                 {
-                    "inheritPermission": list(
-                        sorted(
-                            f"uid={u},ou=users,dc=yunohost,dc=org"
-                            for u in permissions_wanted[perm]
-                        )
-                    ),
-                    "memberUid": list(sorted(permissions_wanted[perm])),
+                    "inheritPermission": {
+                        f"uid={u},ou=users,dc=yunohost,dc=org"
+                        for u in permissions_wanted[perm]
+                    },
+                    "memberUid": permissions_wanted[perm],
                 },
             )
         except Exception as e:
@@ -1042,11 +1042,29 @@ def _garbarge_collect_permissions_for_nonexistent_users() -> None:
     for app in _installed_apps():
         perm_settings = app_setting(app, "_permissions") or {}
         assert isinstance(perm_settings, dict)
+        something_to_remove = False
         for subperm, infos in perm_settings.items():
             for group in infos.get("allowed") or []:
                 if group not in all_existing_groups:
                     logger.debug(
                         f"Removing {group} from {app}.{subperm} permission because this user or group doesn't exist (anymore?)"
                     )
-                    infos["allowed"].remove(group)
+                    something_to_remove = True
+
+        # Don't call app_setting to avoid unecessary writes...
+        if not something_to_remove:
+            continue
+
+        # (NB: this creates new objects, because perm_settings is shared with the cache of the app settings)
+        perm_settings = {
+            subperm: infos
+            | {
+                "allowed": [
+                    group
+                    for group in infos.get("allowed") or []
+                    if group in all_existing_groups
+                ]
+            }
+            for subperm, infos in perm_settings.items()
+        }
         app_setting(app, "_permissions", perm_settings)

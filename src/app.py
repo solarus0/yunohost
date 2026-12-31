@@ -28,6 +28,7 @@ from typing import (
     Any,
     Iterator,
     Literal,
+    Mapping,
     NotRequired,
     Required,
     TypedDict,
@@ -132,10 +133,22 @@ def app_list(full: bool = False) -> dict[Literal["apps"], list[AppInfo]]:
     List installed apps
     """
 
+    permissions = None
+    if full:
+        # Load the permissions of all apps at once, because this involves listing all groups
+        from .permission import user_permission_list
+
+        try:
+            permissions = user_permission_list(full=True, absolute_urls=True)[
+                "permissions"
+            ]
+        except Exception as e:
+            logger.debug(f"Failed to list the permissions of all apps at once: {e}")
+
     out = []
     for app_id in sorted(_installed_apps()):
         try:
-            app_info_dict = app_info(app_id, full=full)
+            app_info_dict = app_info(app_id, full=full, _all_permissions=permissions)
         except Exception as e:
             logger.error(f"Failed to read info for {app_id} : {e}")
             continue
@@ -150,6 +163,7 @@ def app_info(
     with_upgrade_infos: bool = False,
     with_pre_upgrade_notifications: bool = False,
     with_settings: bool = False,
+    _all_permissions: Mapping[str, Any] | None = None,
 ) -> AppInfo:
     from tempfile import TemporaryDirectory
 
@@ -285,9 +299,15 @@ def app_info(
     ret["supports_config_panel"] = (setting_path / "config_panel.toml").exists()
     ret["supports_purge"] = local_manifest["resources"].get("data_dir") is not None
 
-    ret["permissions"] = user_permission_list(
-        full=True, absolute_urls=True, apps=[app]
-    )["permissions"]
+    if _all_permissions is None:
+        _all_permissions = user_permission_list(
+            full=True, absolute_urls=True, apps=[app]
+        )["permissions"]
+    ret["permissions"] = {
+        name: infos
+        for name, infos in _all_permissions.items()
+        if name.split(".")[0] == app
+    }
 
     # FIXME: this is the same stuff as "name" ... maybe we should get rid of "name" or "label" ?
     ret["label"] = ret["name"]

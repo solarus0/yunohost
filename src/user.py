@@ -1080,7 +1080,7 @@ def user_group_list(
 
     # Parse / organize information to be outputed
 
-    users = user_list()["users"]
+    users = user_list()["users"] if not include_primary_groups else {}
     groups: dict[str, dict[str, Any]] = {}
     for ginfos in groups_infos:
         name = ginfos["cn"][0]
@@ -1341,8 +1341,10 @@ def user_group_update(
         new_group_members_dns = [
             "uid=" + user + ",ou=users,dc=yunohost,dc=org" for user in new_group_members
         ]
-        new_attr_dict["member"] = list(set(new_group_members_dns))
-        new_attr_dict["memberUid"] = list(set(new_group_members))
+        # NB: using sets (rather than lists, which are ordered) is important for ldap.update
+        # to only send the values to add or remove
+        new_attr_dict["member"] = set(new_group_members_dns)
+        new_attr_dict["memberUid"] = set(new_group_members)
 
     # Check the whole alias situation
     if add_mailalias:

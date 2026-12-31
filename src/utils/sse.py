@@ -143,7 +143,8 @@ class SSELogStreamingHandler(logging.Handler):
             self.ref_id = str(uuid4())
 
         self.context = zmq.Context()  # type: ignore[attr-defined]  # Mypy derping about zmq, might be fixed once on trixie ?
-        self.socket = self.context.socket(zmq.PUB)  # type: ignore[attr-defined]  # Mypy derping about zmq, might be fixed once on trixie ?
+        # XPUB is the same thing as PUB, except that it allows to know about the subscriptions
+        self.socket = self.context.socket(zmq.XPUB)  # type: ignore[attr-defined]  # Mypy derping about zmq, might be fixed once on trixie ?
         self.socket.connect(LOG_BROKER_BACKEND_ENDPOINT)
 
         if not flash:
@@ -158,9 +159,13 @@ class SSELogStreamingHandler(logging.Handler):
         else:
             self.log_stream_cache = None
 
-        # FIXME ? ... Boring hack because otherwise it seems we lose messages emitted while
-        # the socket ain't properly connected to the other side
-        time.sleep(1)
+        # Messages emitted before the broker told us that there's a subscriber would be lost.
+        # This takes less than a millisecond, unless there's no subscriber (hence nobody to lose
+        # messages) or no broker. We don't use the timeout of poll() because it would block
+        # the whole API, contrarily to time.sleep()
+        max_time = time.monotonic() + 0.2
+        while not self.socket.poll(0) and time.monotonic() < max_time:
+            time.sleep(0.002)
 
     def emit(self, record: logging.LogRecord) -> None:
         event: SSEEventMessage = {

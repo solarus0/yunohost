@@ -18,9 +18,12 @@
 # along with this program. If not, see <http://www.gnu.org/licenses/>.
 #
 
+import array
+import fcntl
 import logging
 import os
 import subprocess
+import termios
 
 # FIXME: wtf ? what was that x_x
 # Prevent to import subprocess only for common classes
@@ -89,21 +92,22 @@ def call_async_output(args, callback, **kwargs) -> int | None:
     try:
         p = subprocess.Popen(args, **kwargs)
 
-        while p.poll() is None:
-            while True:
-                try:
-                    callback, message = log_queue.get(True, 0.1)
-                except Empty:
-                    break
-
-                callback(message)
+        # NB: this is also the time we may uselessly wait after the end of the command, which
+        # matters because we run a lot of small scripts (eg 30+ hooks during a regen-conf)
+        polling_period = 0.02
+        pipes = [pipe for pipe in (kwargs["stdout"], kwargs["stderr"], stdinfo) if pipe]
         while True:
+            is_running = p.poll() is None
             try:
-                callback, message = log_queue.get_nowait()
+                while True:
+                    callback, message = log_queue.get(True, polling_period)
+                    callback(message)
             except Empty:
-                break
+                pass
 
-            callback(message)
+            # Once the command is over, make sure that we did read everything it wrote
+            if not is_running and not any(pipe.has_unread_data() for pipe in pipes):
+                break
     finally:
         kwargs["stdout"].close()
         kwargs["stderr"].close()
@@ -159,6 +163,15 @@ class LogPipe(Thread):  # type: ignore[valid-type,misc] # Don't know why mypy do
             )
 
         self.pipeReader.close()
+
+    def has_unread_data(self) -> bool:
+        """Check if there's something in the pipe that wasn't read by the thread yet"""
+        size = array.array("i", [0])
+        try:
+            fcntl.ioctl(self.fdRead, termios.FIONREAD, size)
+        except OSError:
+            return False
+        return size[0] > 0
 
     def close(self):
         """Close the write end of the pipe."""

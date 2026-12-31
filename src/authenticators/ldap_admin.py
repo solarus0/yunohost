@@ -20,7 +20,6 @@
 
 import hashlib
 import logging
-import os
 import time
 from collections.abc import Mapping
 from functools import cache
@@ -34,7 +33,7 @@ from moulinette import m18n
 from moulinette.authentication import BaseAuthenticator
 
 from ..utils.error import YunohostAuthenticationError, YunohostError
-from ..utils.ldap import _get_ldap_interface
+from ..utils.ldap import _get_ldap_interface, _restart_slapd
 from ..utils.misc import random_ascii
 
 logger = logging.getLogger("yunohost.authenticators.ldap_admin")
@@ -79,8 +78,7 @@ class Authenticator(BaseAuthenticator):  # type: ignore
         except ldap.SERVER_DOWN:
             # ldap is down, attempt to restart it before really failing
             logger.warning(m18n.n("ldap_server_is_down_restart_it"))
-            os.system("systemctl restart slapd")
-            time.sleep(10)  # waits 10 secondes so we are sure that slapd has restarted
+            _restart_slapd(LDAP_URI)
 
             # Force-reset existing LDAP interface
             from ..utils import ldap as ldaputils
@@ -125,8 +123,7 @@ class Authenticator(BaseAuthenticator):  # type: ignore
         except ldap.SERVER_DOWN:
             # ldap is down, attempt to restart it before really failing
             logger.warning(m18n.n("ldap_server_is_down_restart_it"))
-            os.system("systemctl restart slapd")
-            time.sleep(10)  # waits 10 secondes so we are sure that slapd has restarted
+            _restart_slapd(LDAP_URI)
 
             try:
                 con = _reconnect()

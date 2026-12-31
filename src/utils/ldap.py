@@ -21,6 +21,7 @@
 import atexit
 import logging
 import os
+import subprocess
 import time
 from functools import cache
 from typing import Callable, Literal, Mapping
@@ -53,6 +54,22 @@ def _destroy_ldap_interface() -> None:
 
 
 atexit.register(_destroy_ldap_interface)
+
+
+def _restart_slapd(uri: str = "ldapi://%2Fvar%2Frun%2Fslapd%2Fldapi") -> None:
+    """
+    Restart slapd and wait (up to 15 seconds) until it answers
+    """
+    subprocess.call(["systemctl", "restart", "slapd"])
+    max_time = time.monotonic() + 15
+    while time.monotonic() < max_time:
+        try:
+            con = ldap.initialize(uri)
+            con.simple_bind_s()
+            con.unbind_s()
+            return
+        except ldap.SERVER_DOWN:
+            time.sleep(0.25)
 
 
 # We regularly want to extract stuff like 'bar' in ldap path like
@@ -157,8 +174,7 @@ class LDAPInterface:
         except ldap.SERVER_DOWN:
             # ldap is down, attempt to restart it before really failing
             logger.warning(m18n.n("ldap_server_is_down_restart_it"))
-            os.system("systemctl restart slapd")
-            time.sleep(10)  # waits 10 secondes so we are sure that slapd has restarted
+            _restart_slapd()
             try:
                 con = _reconnect()
             except ldap.SERVER_DOWN:

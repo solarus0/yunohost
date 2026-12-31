@@ -142,3 +142,15 @@ def test_check_output(test_file):
     assert check_output(["cat", str(test_file)], shell=False) == "foo\nbar"
 
     assert check_output("cat %s" % str(test_file)) == "foo\nbar"
+
+
+@pytest.mark.parametrize("lines", [1, 5000])
+def test_call_async_output_does_not_lose_the_end(lines):
+    stdout, stderr = [], []
+    command = f"seq {lines}; echo last >&2"
+    for _ in range(10):
+        stdout.clear()
+        stderr.clear()
+        call_async_output(["bash", "-c", command], (stdout.append, stderr.append))
+        assert stdout == [str(i + 1) for i in range(lines)]
+        assert stderr == ["last"]

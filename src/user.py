@@ -192,7 +192,6 @@ def user_create(
 
     from .app import app_ssowatconf
     from .domain import _assert_domain_exists, _get_maindomain, domain_list
-    from .hook import hook_callback
     from .utils.ldap import _get_ldap_interface
     from .utils.password import (
         _hash_user_password,
@@ -319,10 +318,26 @@ def user_create(
     user_group_create(groupname=username, gid=uid, primary_group=True, sync_perm=False)
     if admin:
         user_group_update(groupname="admins", add=username, sync_perm=False)
-    user_group_update(groupname="all_users", add=username, force=True, sync_perm=True)
-    app_ssowatconf()
+    user_group_update(
+        groupname="all_users", add=username, force=True, sync_perm=not from_import
+    )
 
-    # Trigger post_user_create hooks
+    # During an import, this is done by user_import, after creating all users
+    if not from_import:
+        app_ssowatconf()
+        _trigger_post_user_create_hooks(username, mail, password, firstname, lastname)
+
+        # TODO: Send a welcome mail to user
+        logger.success(m18n.n("user_created"))
+
+    return {"fullname": fullname, "username": username, "mail": mail}
+
+
+def _trigger_post_user_create_hooks(
+    username: str, mail: str, password: str, firstname: str, lastname: str
+) -> None:
+    from .hook import hook_callback
+
     env_dict = {
         "YNH_USER_USERNAME": username,
         "YNH_USER_MAIL": mail,
@@ -332,12 +347,6 @@ def user_create(
     }
 
     hook_callback("post_user_create", args=[username, mail], env=env_dict)
-
-    # TODO: Send a welcome mail to user
-    if not from_import:
-        logger.success(m18n.n("user_created"))
-
-    return {"fullname": fullname, "username": username, "mail": mail}
 
 
 @is_unit_operation([("username", "user")])
@@ -390,7 +399,7 @@ def user_delete(
     # epic bug happened somewhere else and only a partial removal was
     # performed...)
     if username in user_group_list()["groups"].keys():
-        user_group_delete(username, force=True, sync_perm=True)
+        user_group_delete(username, force=True, sync_perm=False)
 
     ldap = _get_ldap_interface()
     try:
@@ -398,8 +407,10 @@ def user_delete(
     except Exception as e:
         raise YunohostError("user_deletion_failed", user=username, error=e)
 
-    _sync_permissions_with_ldap()
-    app_ssowatconf()
+    # During an import, this is done by user_import, after handling all users
+    if not from_import:
+        _sync_permissions_with_ldap()
+        app_ssowatconf()
 
     PortalAuth.invalidate_all_sessions_for_user(username)
     AdminAuth.invalidate_all_sessions_for_user(username)
@@ -1002,41 +1013,63 @@ def user_import(
 
     users = user_list(list(FIELDS_FOR_IMPORT.keys()))["users"]
     operation_logger.start()
-    # We do delete and update before to avoid mail uniqueness issues
-    for user in actions["deleted"]:
-        progress(f"Deleting {user['username']}")
-        try:
-            user_delete(user["username"], purge=True, from_import=True)
-            result["deleted"] += 1
-        except YunohostError as e:
-            _on_failure(user, e)
+    try:
+        # We do delete and update before to avoid mail uniqueness issues
+        for user in actions["deleted"]:
+            progress(f"Deleting {user['username']}")
+            try:
+                user_delete(user["username"], purge=True, from_import=True)
+                result["deleted"] += 1
+            except YunohostError as e:
+                _on_failure(user["username"], e)
 
-    for user in actions["updated"]:
-        progress(f"Updating {user['username']}")
-        try:
-            _import_update(user, users[user["username"]])
-            result["updated"] += 1
-        except YunohostError as e:
-            _on_failure(user["username"], e)
+        for user in actions["updated"]:
+            progress(f"Updating {user['username']}")
+            try:
+                _import_update(user, users[user["username"]])
+                result["updated"] += 1
+            except YunohostError as e:
+                _on_failure(user["username"], e)
 
-    for user in actions["created"]:
-        progress(f"Creating {user['username']}")
-        try:
-            user_create(
-                user["username"],
-                user["domain"],
-                user["password"],
-                mailbox_quota=user["mailbox-quota"],
-                from_import=True,
-                fullname=user["fullname"].strip(),
-            )
-            _import_update(user)
-            result["created"] += 1
-        except YunohostError as e:
-            _on_failure(user["username"], e)
+        created = []
+        for user in actions["created"]:
+            progress(f"Creating {user['username']}")
+            try:
+                infos = user_create(
+                    user["username"],
+                    user["domain"],
+                    user["password"],
+                    mailbox_quota=user["mailbox-quota"],
+                    from_import=True,
+                    fullname=user["fullname"].strip(),
+                )
+                created.append((user, infos))
+            except YunohostError as e:
+                _on_failure(user["username"], e)
 
-    _sync_permissions_with_ldap()
-    app_ssowatconf()
+        # The hooks may expect that the users already have access to the apps
+        if created:
+            _sync_permissions_with_ldap()
+            app_ssowatconf()
+
+        for user, infos in created:
+            try:
+                firstname, *lastname = infos["fullname"].split()
+                _trigger_post_user_create_hooks(
+                    user["username"],
+                    infos["mail"],
+                    user["password"],
+                    firstname,
+                    " ".join(lastname) or " ",
+                )
+                _import_update(user)
+                result["created"] += 1
+            except YunohostError as e:
+                _on_failure(user["username"], e)
+    finally:
+        # Even if something unexpected happened, don't leave deleted users with some permissions
+        _sync_permissions_with_ldap()
+        app_ssowatconf()
 
     if result["errors"]:
         msg = m18n.n("user_import_partial_failed")

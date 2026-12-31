@@ -362,6 +362,13 @@ def _get_DKIM(domain):
     )
 
 
+# When the DNS resolvers don't answer, looking for the zone of a domain can take 10s per level.
+# Remember about it for a short time, because this gets called several times in a row.
+# (NB: monotonic time of the failures, only in memory)
+_dns_zone_failures: dict[str, float] = {}
+DNS_ZONE_FAILURES_CACHE_DURATION = 60
+
+
 def _get_dns_zone_for_domain(domain):
     """
     Get the DNS zone of a domain
@@ -419,8 +426,15 @@ def _get_dns_zone_for_domain(domain):
     # Until we find the first one that has a NS record
     parent_list = [domain.split(".", i)[-1] for i, _ in enumerate(domain.split("."))]
 
+    last_failure = _dns_zone_failures.get(domain)
+    failed_recently = (
+        last_failure is not None
+        and time.monotonic() - last_failure < DNS_ZONE_FAILURES_CACHE_DURATION
+    )
+    resolvers_are_failing = False
+
     # We don't wan't to do A NS request on the tld
-    for parent in parent_list[0:-1]:
+    for parent in parent_list[0:-1] if not failed_recently else []:
         # Check if there's a NS record for that domain
         answer = dig(parent, rdtype="NS", full_answers=True, resolvers="force_external")
 
@@ -434,7 +448,16 @@ def _get_dns_zone_for_domain(domain):
         if answer[0] == "ok":
             mkdir(cache_folder, parents=True, force=True)
             write_to_file(cache_file, parent)
+            _dns_zone_failures.pop(domain, None)
             return parent
+
+        # NXDOMAIN and NoAnswer are actual answers: they are fast, and they are expected to
+        # change if the admin is currently configuring the domain
+        if answer[1][0] not in ["NXDOMAIN", "NoAnswer"]:
+            resolvers_are_failing = True
+
+    if resolvers_are_failing:
+        _dns_zone_failures[domain] = time.monotonic()
 
     if len(parent_list) >= 2:
         zone = parent_list[-2]

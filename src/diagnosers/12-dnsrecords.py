@@ -23,6 +23,7 @@ import os
 import re
 from collections.abc import Collection, Generator
 from datetime import datetime, timedelta
+from multiprocessing.pool import ThreadPool
 from typing import Any
 
 from publicsuffix2 import PublicSuffixList
@@ -105,6 +106,7 @@ class MyDiagnoser(Diagnoser):  # type: ignore
             records = expected_configuration[category]
             discrepancies = []
             results = {}
+            to_check = []
 
             for r in records:
                 id_ = r["type"] + ":" + r["name"]
@@ -120,7 +122,18 @@ class MyDiagnoser(Diagnoser):  # type: ignore
                 ]:
                     continue
 
-                r["current"] = self.get_current_record(fqdn, r["type"])
+                to_check.append((id_, fqdn, r))
+
+            # These are done in parallel because each request may take 5 seconds to time out
+            with ThreadPool(8) as pool:
+                current_records = pool.starmap(
+                    self.get_current_record,
+                    [(fqdn, r["type"]) for _, fqdn, r in to_check],
+                    chunksize=1,
+                )
+
+            for (id_, _, r), current_record in zip(to_check, current_records):
+                r["current"] = current_record
                 if r["content"] == "@":
                     r["content"] = domain + "."
                 elif r["type"] == "CNAME":

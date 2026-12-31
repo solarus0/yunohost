@@ -21,6 +21,7 @@
 import logging
 import os
 import re
+from multiprocessing.pool import ThreadPool
 from subprocess import CalledProcessError
 
 import dns.resolver
@@ -208,61 +209,71 @@ class MyDiagnoser(Diagnoser):
         """
 
         dns_blocklists = read_yaml(DEFAULT_DNS_BLOCKLIST)
-        for item in self.ips + self.mail_domains:
-            for blocklist in dns_blocklists:
-                item_type = "domain"
-                if ":" in item:
-                    item_type = "ipv6"
-                elif re.match(r"^\d+\.\d+\.\d+\.\d+$", item):
-                    item_type = "ipv4"
+        to_check = [
+            (item, blocklist)
+            for item in self.ips + self.mail_domains
+            for blocklist in dns_blocklists
+        ]
 
-                if not blocklist[item_type]:
-                    continue
+        # These are done in parallel because each request may take 5 seconds to time out
+        with ThreadPool(8) as pool:
+            reports = pool.starmap(self.check_item_in_blocklist, to_check, chunksize=1)
 
-                # Build the query for DNSBL
-                subdomain = item
-                if item_type != "domain":
-                    rev = dns.reversename.from_address(item)
-                    subdomain = str(rev.split(3)[0])
-                query = subdomain + "." + blocklist["dns_server"]
+        yield from (report for report in reports if report)
 
-                # Do the DNS Query
-                status, answers = dig(query, "A")
-                if status != "ok" or (
-                    answers
-                    and set(answers) <= set(blocklist["non_blocklisted_return_code"])
-                ):
-                    continue
+    def check_item_in_blocklist(self, item, blocklist):
+        item_type = "domain"
+        if ":" in item:
+            item_type = "ipv6"
+        elif re.match(r"^\d+\.\d+\.\d+\.\d+$", item):
+            item_type = "ipv4"
 
-                # Try to get the reason
-                details = []
-                status, answers = dig(query, "TXT")
-                reason = "-"
-                if status == "ok":
-                    reason = ", ".join(answers)
-                    details.append(
-                        "diagnosis_mail_blocklist_reason"
-                        if "open resolver" not in reason
-                        else "diagnosis_mail_blocklist_reason_openresolver"
-                    )
+        if not blocklist[item_type]:
+            return None
 
-                details.append("diagnosis_mail_blocklist_website")
+        # Build the query for DNSBL
+        subdomain = item
+        if item_type != "domain":
+            rev = dns.reversename.from_address(item)
+            subdomain = str(rev.split(3)[0])
+        query = subdomain + "." + blocklist["dns_server"]
 
-                yield dict(
-                    meta={
-                        "test": "mail_blocklist",
-                        "item": item,
-                        "blocklist": blocklist["dns_server"],
-                    },
-                    data={
-                        "blocklist_name": blocklist["name"],
-                        "blocklist_website": blocklist["website"],
-                        "reason": reason,
-                    },
-                    status="ERROR",
-                    summary="diagnosis_mail_blocklist_listed_by",
-                    details=details,
-                )
+        # Do the DNS Query
+        status, answers = dig(query, "A")
+        if status != "ok" or (
+            answers and set(answers) <= set(blocklist["non_blocklisted_return_code"])
+        ):
+            return None
+
+        # Try to get the reason
+        details = []
+        status, answers = dig(query, "TXT")
+        reason = "-"
+        if status == "ok":
+            reason = ", ".join(answers)
+            details.append(
+                "diagnosis_mail_blocklist_reason"
+                if "open resolver" not in reason
+                else "diagnosis_mail_blocklist_reason_openresolver"
+            )
+
+        details.append("diagnosis_mail_blocklist_website")
+
+        return dict(
+            meta={
+                "test": "mail_blocklist",
+                "item": item,
+                "blocklist": blocklist["dns_server"],
+            },
+            data={
+                "blocklist_name": blocklist["name"],
+                "blocklist_website": blocklist["website"],
+                "reason": reason,
+            },
+            status="ERROR",
+            summary="diagnosis_mail_blocklist_listed_by",
+            details=details,
+        )
 
     def check_queue(self):
         """
